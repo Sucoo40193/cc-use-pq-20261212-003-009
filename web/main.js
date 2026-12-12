@@ -12,6 +12,7 @@ const modes={
   evidence:{title:'成果凭证',module:()=>import('./evidence.js')},
   finance:{title:'资金台账',module:()=>import('./finance.js')},
   periods:{title:'期间核对',module:()=>import('./periods.js')},
+  facilities:{title:'共用设施',module:()=>import('./facilities.js')},
 };
 
 function inform(message,error=false) {

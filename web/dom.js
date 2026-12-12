@@ -26,6 +26,7 @@ export function button(label,fn,attrs={}) {
 export function form(fn,caption,marker,...controls) {
   const submit=el('button',{type:'submit',[marker]:true},caption);
   const node=el('form',{},...controls,bar(submit));
+  node.setAttribute('data-form',marker.replace(/^\[?(data-)|[\]]$/g,''));
   node.addEventListener('submit',async event=>{
     event.preventDefault();
     submit.disabled=true;

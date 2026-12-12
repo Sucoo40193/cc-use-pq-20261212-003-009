@@ -11,7 +11,7 @@ import {markdown} from './report.js';
 
 const manifest=JSON.parse(await readFile('dist/manifest.json','utf8'));
 const browser=await chromium.launch({args:['--no-sandbox','--disable-dev-shm-usage']});
-const chunkStages={evidence:'evidence',finance:'finance',periods:'preview',proof:'proof',reconcile:'difference',statement:'statement',portfolio:'portfolio'};
+const chunkStages={evidence:'evidence',finance:'finance',facilities:'agreement',periods:'preview',proof:'proof',reconcile:'difference',statement:'statement',portfolio:'portfolio'};
 const pathStages={
   '/api/programme/harbour/evidence':'evidence',
   '/api/programme/harbour/finance':'finance',
@@ -22,6 +22,9 @@ const pathStages={
   '/api/programme/harbour/statement/ramp-fund':'statement',
   '/api/portfolio/q3':'portfolio',
   '/api/portfolio/compare':'portfolio',
+  '/api/programme/harbour/facilities':'agreement',
+  '/api/programme/market/preview/q3':'share',
+  '/api/programme/market/difference/q3':'reversal',
 };
 
 function visibility(variant,rows) {
@@ -60,6 +63,7 @@ async function visit(variant) {
     assert.ok(layout<=.1);
     assert.deepEqual(errors,[]);
     assert.equal(measured.end.display.viewport,measured.end.display.content);
+    assert.ok(measured.end.display.content<=standard.viewport.width);
     return {buckets:phases(measured.requests),waterfall:waterfall(measured.requests),
       initial:measured.initial,runtime:measured.end.values,outcome:measured.result,layout};
   } finally {
@@ -73,8 +77,15 @@ try {
   const single=await visit('single');
   const split=await visit('split');
   assert.deepEqual(split.outcome,single.outcome);
+  assert.ok(split.outcome.shared.district.shared.length===1);
+  const entry=present=>Object.values(split.buckets[present]??{})
+    .reduce((sum,cell)=>sum+cell.wire,0);
   assert.ok(split.buckets.entry.script.wire<single.buckets.entry.script.wire*.7);
-  const report={chromium:browser.version(),standard,single,split};
+  assert.ok(split.buckets.entry.script.wire<7200);
+  assert.ok(entry('entry')<11000);
+  for(const variant of [single,split]) assert.ok(variant.layout<=.1);
+  const report={chromium:browser.version(),standard,single,split,
+    worked:split.outcome.shared};
   const folder=resolve(process.env.REVIEW_REPORT??'dist/report');
   await mkdir(folder,{recursive:true});
   await writeFile(resolve(folder,'traffic.json'),JSON.stringify(report,null,2)+'\n');

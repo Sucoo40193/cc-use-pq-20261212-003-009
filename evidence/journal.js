@@ -16,7 +16,7 @@ export function latest(events,limit=Infinity) {
   return [...available.values()];
 }
 
-export function draftEntry(plan,history,kind,input,today) {
+export function draftEntry(plan,history,kind,input,today,options={}) {
   const proof=evidenceId(input.proof);
   const prior=latest(history).find(row=>row.proof===proof);
   if(kind==='report') requireThat(!prior,'exists','该凭证编号已使用');
@@ -26,11 +26,15 @@ export function draftEntry(plan,history,kind,input,today) {
   }
   if(kind==='void') return {...prior,kind,previous:prior.sequence,note:text(input.note,'作废说明')};
   const target=goal(plan,input.goal);
+  requireThat(!target.costOnly,'wrong_goal','该成果项在此项目中只用于分摊造价，请登记费用而不是自查凭证',422);
   requireThat(input.role===target.assignee,'wrong_role','只有该成果的核对组才能提交',422);
   const day=workDay(plan,input.day,today);
   const amount=integer(input.amount,1,target.target*2,'成果数量');
   const note=text(input.note,'查验说明');
-  return {kind,proof,goal:target.id,role:target.assignee,day,amount,note,previous:prior?.sequence??null};
+  const link=options.facility?options.facility.link(plan.id,target.id,input.facility):null;
+  const selfCheck=Boolean(link&&link.partner===plan.id&&link.lead!==plan.id);
+  return {kind,proof,goal:target.id,role:target.assignee,day,amount,note,previous:prior?.sequence??null,
+    ...(link?{facility:link.agreement}:{}),...(selfCheck?{selfCheck:true}:{})};
 }
 
 export function proofHistory(history,proof) {
@@ -40,8 +44,18 @@ export function proofHistory(history,proof) {
   return matches;
 }
 
-export function byGoal(events,window,cutoff) {
-  const active=latest(events,cutoff);
+export function dependent(entries,context) {
+  if(!context) return entries;
+  return entries.filter(entry=>{
+    if(!entry.facility||!entry.selfCheck) return true;
+    const agreement=context.agreement(entry.facility);
+    if(!agreement) return true;
+    return context.readiness(agreement).ready;
+  });
+}
+
+export function byGoal(events,window,cutoff,context) {
+  const active=dependent(latest(events,cutoff),context);
   const items=new Map();
   for(const entry of active) {
     if(entry.kind==='void'||entry.day<window.from||entry.day>=window.through) continue;

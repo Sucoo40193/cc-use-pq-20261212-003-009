@@ -1,5 +1,5 @@
 import {obligations} from './ledger.js';
-import {fundNames,goal} from '../evidence/programmes.js';
+import {fundNames} from '../evidence/programmes.js';
 import {identifier,requireThat} from '../review/rules.js';
 
 export function statement(plan,events,number) {
@@ -37,8 +37,8 @@ export function statement(plan,events,number) {
   }
   return {
     ...state,
-    goalName:goal(plan,state.goal).title,
-    fundName:fundNames[state.fund],
+    goalName:plan.goals.find(row=>row.id===state.goal)?.title??state.goal,
+    fundName:fundNames[state.fund]??state.fund,
     entries,
     committed:entries[0].cents,
     disbursed:entries.filter(row=>row.kind==='pay').reduce((sum,row)=>sum+row.cents,0),
@@ -67,7 +67,7 @@ export function fundingQueue(plan,events) {
   for(const entry of obligations(events).values()) {
     const category=entry.held?'pending':entry.paid?'disbursed':'closed';
     items[category].push({
-      order:entry.order,goal:goal(plan,entry.goal).title,
+      order:entry.order,goal:plan.goals.find(row=>row.id===entry.goal)?.title??entry.goal,
       name:fundNames[entry.fund],held:entry.held,paid:entry.paid,lastDay:entry.lastDay,
     });
   }

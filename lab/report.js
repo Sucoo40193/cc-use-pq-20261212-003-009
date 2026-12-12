@@ -73,6 +73,15 @@ export function markdown(report) {
   }
   lines.push('## 核对结果','','正式报告签发工作版 '+split.outcome.issued.revision+'。',
     '更正凭证后，正式版本保持原值，差异在当期核对中独立可查。','');
+  const worked=report.worked;
+  if(worked) {
+    const district=worked.district?.shared?.[0];
+    lines.push('### 跨项目共用前置设施','',
+      '协定 '+worked.agreement+(district?'，主办 '+district.lead+'，受益 '+district.partner:'')+'。',
+      '片区汇总去重计入共用实物成果 1 次，两项目实际支出分别按实汇总。',
+      '主办项目作废基座凭证后，受益项目已签发报告与下载文本保持不变，'+
+        '差异页出现跨项目复核提示，后续结算被拦下直到补齐全效凭证。','');
+  }
   return lines.join('\n');
 }
 

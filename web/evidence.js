@@ -7,8 +7,10 @@ export async function render(host,head,task) {
   let active;
   function edit(current) {
     const type=current?'correct':'report';
-    const proof=input('proof',{value:current?.proof,readonly:Boolean(current),pattern:'[a-z][a-z0-9-]*',maxlength:44});
-    const goal=select('goal',head.goals);
+    const proof=input('proof',{value:current?.proof,readonly:Boolean(current),pattern:'[a-z][a-z0-9\\-]*',maxlength:44});
+    const goal=select('goal',head.goals.filter(item=>!item.costOnly).map(item=>({
+      id:item.id,title:item.title+(item.shared?' · 受共用设施前置制约':''),
+    })));
     if(current) goal.value=current.goal;
     return form(fields=>{
       const owner=head.goals.find(item=>item.id===fields.goal);
@@ -37,8 +39,10 @@ export async function render(host,head,task) {
   }
 
   const entries=rows.map(row=>{
-    const title=head.goals.find(item=>item.id===row.goal).title;
+    const title=head.goals.find(item=>item.id===row.goal)?.title??row.goal;
     return [h(3,title),p(row.proof+' · '+row.day+' · '+(row.kind==='void'?'已作废':row.amount+' 项')),
+      ...(row.facility?[p('共用前置设施 · '+row.facility+(row.selfCheck?' · 自查待前置就绪':''),
+        {'data-self-check':row.proof,class:'muted'})]:[]),
       bar(button('查看凭证历史',()=>trace(row),{'data-proof':row.proof,class:'quiet'}))];
   });
   host.replaceChildren(h(3,'成果凭证',{'data-evidence':true}),

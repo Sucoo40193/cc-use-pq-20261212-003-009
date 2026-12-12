@@ -139,3 +139,26 @@ test('build emits deterministic content hashes and only discovers deferred featu
   assert.match(chunk.headers.get('cache-control'),/immutable/);
   assert.equal(Number(chunk.headers.get('content-length')),feature.bytes);
 });
+
+test('shared-facility agreement, gates and district dedupe travel over HTTP',async t=>{
+  const {get,post,origin}=await run(t);
+  const agreement={revison:undefined,agreement:'link-base',goal:'linkway',title:'连廊配电导引基座',
+    unit:'处',threshold:2,cap:90000,partner:'market',downstream:['meter'],leadFund:'public',
+    partnerFund:'partner',leadLimit:60000,partnerLimit:20000,day:'2026-08-10',note:'共建共用'};
+  assert.equal((await post('agree','api-agree',{...agreement,revision:0})).status,201);
+  const head=(await get('programme/harbour')).data;
+  assert.equal(head.facilities[0].agreement,'link-base');
+  assert.equal(head.programmes.length,3);
+  const facility=(await get('facility/link-base')).data;
+  assert.equal(facility.ready,false);
+  assert.equal((await get('programme/market')).data.goals.some(row=>
+    row.id==='meter'&&row.facility==='link-base'),true);
+  const proof={revision:1,proof:'base-ok',goal:'linkway',role:'works',amount:2,
+    day:'2026-08-20',note:'查验'};
+  assert.equal((await post('report','api-base',proof)).status,201);
+  const viaFacility=(await get('programme/market/facilities')).data;
+  assert.equal(viaFacility[0].ready,true);
+  const revision=(await get('programme/harbour')).data.revision;
+  const duplicate=await post('agree','api-agree-2',{...agreement,revision});
+  assert.equal(duplicate.data.code,'agreement_exists');
+});

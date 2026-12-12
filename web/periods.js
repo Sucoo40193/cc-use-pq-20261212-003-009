@@ -2,16 +2,23 @@ import {bar,button,card,el,h,list,money,p} from './dom.js';
 
 function presentation(data,attrs) {
   const goals=data.goals.map(row=>[h(4,row.title),
-    p(row.completed+' / '+row.target+' '+row.unit),
+    p(row.completed+' / '+row.target+' '+row.unit,{'data-goal-result':row.id}),
     p('期间净支付 '+money(row.paid)),
-    p('凭证 '+(row.proof.join('、')||'无'),{class:'muted'})]);
+    p('凭证 '+(row.proof.join('、')||'无'),{class:'muted'}),
+    ...(row.shared?[p('共用前置设施 · '+row.facility,{'data-shared-goal':row.id,class:'muted'})]:[])]);
   const accounts=data.accounts.map(row=>[h(4,row.name),
     p('期内净支付 '+money(row.periodPaid)+' · 累计已付 '+money(row.paid)),
     p('期末待付 '+money(row.held)+' · 剩余 '+money(row.free))]);
   const attention=data.attention.map(row=>[h(4,row.title),p(row.text,{class:'error'})]);
+  const facilities=(data.facilities??[]).map(row=>[h(4,row.title+' · '+row.agreement),
+    p((row.side==='lead'?'本方主办':'本方受益')+' · 总造价上限 '+money(row.cap)),
+    p('就绪 '+(row.ready?'是':'否')+'（'+row.amount+' / '+row.threshold+'）',
+      {'data-preview-facility':row.agreement,class:row.ready?'muted':'error'}),
+    p('跨项目承诺 '+money(row.committed)+' · 净支付 '+money(row.paid),{class:'muted'})]);
   return card(h(3,data.window.title,attrs),p('依据工作版 '+data.revision),
     ...(data.issued?[p('正式签发 '+data.issued)]:[]),
     h(4,'实际成果'),list(goals),h(4,'资金变化'),list(accounts),
+    ...(facilities.length?[h(4,'共用前置设施'),list(facilities)]:[]),
     h(4,'需要复核'),attention.length?list(attention):p('本期暂无复核提示。'));
 }
 

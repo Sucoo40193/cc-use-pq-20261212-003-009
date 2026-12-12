@@ -401,3 +401,187 @@ test('identical local evidence numbers are independent across projects',t=>{
   assert.equal(model.summary('library').revision,1);
   assert.deepEqual(model.evidence('market'),[]);
 });
+
+const sharedAgreement={
+  agreement:'link-base',goal:'linkway',title:'连廊配电导引基座',unit:'处',
+  threshold:2,cap:90000,partner:'market',downstream:['meter'],
+  leadFund:'public',partnerFund:'partner',day:'2026-08-10',
+  leadLimit:60000,partnerLimit:20000,note:'共建共用',
+};
+const item=(model,id,goal,period='q3')=>model.preview(id,period).goals
+  .find(row=>row.id===goal);
+
+test('shared facility agreement names both parties, downstream gate and caps',t=>{
+  const model=use(t);
+  const submit=operate(model);
+  const receipt=submit('agree',sharedAgreement);
+  assert.equal(receipt.agreement,'link-base');
+  const head=model.summary(harbour);
+  assert.equal(head.revision,1);
+  assert.equal(head.goals.some(row=>row.id==='linkway'),true);
+  const market=model.summary('market');
+  assert.equal(market.goals.some(row=>row.id==='linkway'),true);
+  assert.equal(market.goals.find(row=>row.id==='meter').shared,true);
+  assert.equal(market.facilities[0].ready,false);
+  assert.equal(market.facilities[0].cap,90000);
+  const cases=[
+    ['agreement_exists',{...sharedAgreement}],
+    ['agreement_party',{...sharedAgreement,agreement:'other',partner:'harbour'}],
+    ['agreement_goals',{...sharedAgreement,agreement:'other',downstream:[]}],
+    ['goal',{...sharedAgreement,agreement:'other',downstream:['missing']}],
+    ['agreement_fund',{...sharedAgreement,agreement:'other',leadFund:'nope'}],
+    ['agreement_share',{...sharedAgreement,agreement:'other',leadLimit:90001}],
+  ];
+  for(const [code,update] of cases) reject(code,()=>submit('agree',update));
+  assert.equal(model.summary(harbour).revision,1);
+});
+
+test('commitments respect local shares and the combined cap across projects',t=>{
+  const model=use(t);
+  const submit=operate(model);
+  const other=operate(model,'market');
+  submit('agree',{...sharedAgreement,cap:62000});
+  submit('commit',{order:'base-lead',goal:'linkway',cents:50000,day:'2026-08-11',note:'主办施工'});
+  other('commit',{order:'base-part',goal:'linkway',cents:10000,day:'2026-08-11',note:'受益分担'});
+  const state=model.facilities('harbour')[0];
+  assert.equal(state.usage.committed,60000);
+  assert.equal(state.usage.paid,0);
+  assert.equal(state.participants.find(row=>row.project==='harbour').limit,60000);
+  reject('share_limit',()=>submit('commit',{order:'base-lead-2',goal:'linkway',
+    cents:15000,day:'2026-08-11',note:'超本方'}));
+  other('commit',{order:'base-part-2',goal:'linkway',cents:2000,day:'2026-08-11',note:'接近总额'});
+  reject('cap_limit',()=>other('commit',{order:'base-part-3',goal:'linkway',
+    cents:1,day:'2026-08-11',note:'超总额'}));
+  reject('share_limit',()=>other('commit',{order:'base-part-4',goal:'linkway',
+    cents:9000,day:'2026-08-11',note:'超受益份额'}));
+  assert.equal(model.facilities('harbour')[0].usage.committed,62000);
+  assert.equal(model.preview('market','q3').facilities[0].paid,0);
+  submit('commit',{order:'lead-other',goal:'ramp',cents:1000,day:'2026-08-11',note:'独立'});
+  other('commit',{order:'part-other',goal:'fixtures',cents:1000,day:'2026-08-11',note:'独立'});
+  assert.equal(model.facilities('harbour')[0].usage.committed,62000);
+});
+
+test('beneficiary self-check waits for lead readiness before formal completion',t=>{
+  const model=use(t);
+  const submit=operate(model);
+  const other=operate(model,'market');
+  submit('agree',sharedAgreement);
+  other('report',{proof:'meter-self',goal:'meter',role:'audit',amount:2,
+    day:'2026-08-20',note:'自查'});
+  assert.equal(model.evidence('market').length,1);
+  assert.equal(model.evidence('market')[0].selfCheck,true);
+  assert.equal(item(model,'market','meter').completed,0);
+  assert.deepEqual(model.preview('market','q3').attention
+    .filter(row=>row.reason==='facility_not_ready').map(row=>row.goal),['meter']);
+  other('commit',{order:'part-base',goal:'linkway',cents:5000,day:'2026-08-20',note:'分担'});
+  other('commit',{order:'meter-settle',goal:'meter',cents:4000,day:'2026-08-20',note:'下游结算'});
+  reject('facility_not_ready',()=>other('pay',{order:'meter-settle',cents:4000,
+    day:'2026-08-21',note:'结算'}));
+  const marketBefore=model.summary('market');
+  reject('no_evidence',()=>other('issue',{period:'q3'}));
+  assert.deepEqual(model.summary('market').revision,marketBefore.revision);
+  submit('report',{proof:'base-ok',goal:'linkway',role:'works',amount:2,
+    day:'2026-08-22',note:'查验'});
+  assert.equal(model.facilities('market')[0].ready,true);
+  assert.equal(item(model,'market','meter').completed,2);
+  other('pay',{order:'meter-settle',cents:4000,day:'2026-08-23',note:'结算'});
+  other('issue',{period:'q3'});
+  assert.equal(model.report('market','q3').goals.find(row=>row.id==='meter').completed,2);
+});
+
+test('lead void after beneficiary issued freezes report and raises cross-project review',t=>{
+  const model=use(t);
+  const submit=operate(model);
+  const other=operate(model,'market');
+  submit('agree',sharedAgreement);
+  submit('commit',{order:'base-lead',goal:'linkway',cents:40000,day:'2026-08-11',note:'基座'});
+  other('commit',{order:'base-part',goal:'linkway',cents:10000,day:'2026-08-11',note:'分担'});
+  other('report',{proof:'meter-self',goal:'meter',role:'audit',amount:3,
+    day:'2026-08-20',note:'自查'});
+  submit('report',{proof:'base-ok',goal:'linkway',role:'works',amount:2,
+    day:'2026-08-21',note:'查验'});
+  submit('pay',{order:'base-lead',cents:20000,day:'2026-08-22',note:'支付'});
+  other('pay',{order:'base-part',cents:5000,day:'2026-08-22',note:'支付'});
+  other('issue',{period:'q3'});
+  const frozen=model.report('market','q3');
+  const printed=model.print('market','q3');
+  assert.equal(frozen.goals.find(row=>row.id==='meter').completed,3);
+  submit('void',{proof:'base-ok',expected:model.proof(harbour,'base-ok')[0].sequence,
+    note:'负载复测不合格'});
+  submit('return',{order:'base-lead',cents:5000,day:'2026-12-20',note:'部分退款'});
+  assert.deepEqual(model.report('market','q3'),frozen);
+  assert.equal(model.print('market','q3'),printed);
+  const diff=model.difference('market','q3');
+  assert.equal(diff.facilityReview.length,1);
+  assert.deepEqual(diff.facilityReview[0].affectedGoals,['meter']);
+  assert.equal(diff.facilityReview[0].affectedProofs[0],'meter-self');
+  assert.match(diff.facilityReview[0].text,/跨项目复核/);
+  assert.equal(diff.goals.find(row=>row.id==='meter').change,-3);
+  other('commit',{order:'q4-meter',goal:'meter',cents:2000,day:'2026-10-02',note:'q4'});
+  reject('facility_not_ready',()=>other('pay',{order:'q4-meter',cents:1000,
+    day:'2026-10-03',note:'q4'}));
+  submit('report',{proof:'base-again',goal:'linkway',role:'works',amount:2,
+    day:'2026-12-22',note:'复测补齐'});
+  other('pay',{order:'q4-meter',cents:1000,day:'2026-12-23',note:'恢复'});
+  assert.equal(model.difference('market','q3').facilityReview.length,0);
+});
+
+test('district portfolio counts each shared facility once and adds actual project spending',t=>{
+  const model=use(t);
+  const submit=operate(model);
+  const other=operate(model,'market');
+  submit('agree',sharedAgreement);
+  submit('commit',{order:'base-lead',goal:'linkway',cents:40000,day:'2026-08-11',note:'基座'});
+  other('commit',{order:'base-part',goal:'linkway',cents:10000,day:'2026-08-11',note:'分担'});
+  other('report',{proof:'meter-self',goal:'meter',role:'audit',amount:3,
+    day:'2026-08-20',note:'自查'});
+  submit('report',{proof:'base-ok',goal:'linkway',role:'works',amount:2,
+    day:'2026-08-21',note:'查验'});
+  submit('pay',{order:'base-lead',cents:20000,day:'2026-08-22',note:'支付'});
+  other('pay',{order:'base-part',cents:5000,day:'2026-08-22',note:'支付'});
+  submit('issue',{period:'q3'});
+  assert.equal(model.published('q3').shared.length,1);
+  other('issue',{period:'q3'});
+  const report=model.published('q3');
+  assert.equal(report.shared.length,1);
+  assert.equal(report.shared[0].agreement,'link-base');
+  assert.equal(report.shared[0].lead,'harbour');
+  assert.equal(report.shared[0].paid,25000);
+  assert.equal(report.shared[0].committed,50000);
+
+  assert.deepEqual([...new Set(report.shared.map(row=>row.agreement))],['link-base']);
+  const marketRow=report.released.find(row=>row.id==='market');
+  const harbourRow=report.released.find(row=>row.id==='harbour');
+  assert.equal(marketRow.covered,1);
+  assert.equal(harbourRow.spent,20000);
+  assert.equal(marketRow.spent,5000);
+  const publicFund=report.accounts.find(row=>row.id==='public');
+  const partnerFund=report.accounts.find(row=>row.id==='partner');
+  assert.equal(publicFund.net,20000);
+  assert.equal(partnerFund.net,5000);
+});
+
+test('shared cost lines stay out of beneficiary outcomes and report own spending',t=>{
+  const model=use(t);
+  const submit=operate(model);
+  const other=operate(model,'market');
+  submit('agree',sharedAgreement);
+  other('commit',{order:'part-base',goal:'linkway',cents:8000,day:'2026-08-11',note:'分担'});
+  other('commit',{order:'meter-fund',goal:'meter',cents:3000,day:'2026-08-11',note:'计量'});
+  other('report',{proof:'meter-check',goal:'meter',role:'audit',amount:2,
+    day:'2026-08-12',note:'自查'});
+  submit('report',{proof:'base-ok',goal:'linkway',role:'works',amount:2,
+    day:'2026-08-12',note:'查验'});
+  other('pay',{order:'part-base',cents:5000,day:'2026-08-13',note:'分担支付'});
+  other('pay',{order:'meter-fund',cents:3000,day:'2026-08-14',note:'结算'});
+  reject('wrong_goal',()=>other('report',{proof:'bad',goal:'linkway',role:'works',
+    amount:1,day:'2026-08-14',note:'受益方不得登记基座凭证'}));
+  const preview=model.preview('market','q3');
+  assert.equal(preview.goals.some(row=>row.id==='linkway'),false);
+  assert.equal(preview.facilities[0].ownSpend,5000);
+  assert.equal(preview.facilities[0].ready,true);
+  other('issue',{period:'q3'});
+  const frozen=model.report('market','q3');
+  assert.equal(frozen.facilities[0].ownSpend,5000);
+  assert.equal(frozen.facilities[0].share.limit,20000);
+});

@@ -7,7 +7,7 @@ export async function render(host,head,task) {
   const adjust=card();
   const commit=form(values=>task.submit('commit',{...values,cents:Number(values.cents)}),
     '登记资金承诺','data-commit',
-    field('资金单编号',input('order',{pattern:'[a-z][a-z0-9-]*'})),
+    field('资金单编号',input('order',{pattern:'[a-z][a-z0-9\\-]*'})),
     field('用途成果项',select('goal',head.goals)),
     field('金额（分）',input('cents',{type:'number',min:1,max:99999999})),
     field('发生日期',input('day',{type:'date',value:'2026-09-19'})),
@@ -41,11 +41,13 @@ export async function render(host,head,task) {
       if(!signal.aborted) adjust.textContent=error.message;
     }
   }
-  const orders=data.orders.map(row=>[h(4,row.order),p(accountNames[row.fund]+' · '+row.goal),
+  const orders=data.orders.map(row=>[h(4,row.order),
+    p(accountNames[row.fund]+' · '+row.goal+
+      (row.facility?' · 共用 '+row.facility:'')),
     p('待付 '+money(row.held)+' · 已付 '+money(row.paid)),
     bar(button('支付',()=>edit(row,'pay'),{'data-pay':row.order,disabled:!row.held}),
       button('解除',()=>edit(row,'release'),{disabled:!row.held,class:'quiet'}),
-      button('登记退回',()=>edit(row,'return'),{disabled:!row.paid,class:'quiet'}),
+      button('登记退回',()=>edit(row,'return'),{'data-return':row.order,disabled:!row.paid,class:'quiet'}),
       button('查看资金往来',()=>openStatement(row.order),{'data-statement-open':row.order,class:'quiet'}))]);
   host.replaceChildren(h(3,'资金台账',{'data-finance':true}),list(accounts),
     card(h(3,'新承诺'),commit),h(3,'已登记资金单'),
